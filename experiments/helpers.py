@@ -1,7 +1,7 @@
 import  numpy as np
 import pandas as pd
 
-asdf = 'portion_chr22_predicted_BoreoEutherian_ancestor_confidence.txt'
+CONF_FILENAME = 'portion_chr22_predicted_BoreoEutherian_ancestor_confidence.txt'
 SEQ_FILENAME = 'portion_chr22_predicted_BoreoEutherian_ancestor_seq.txt'
 
 def build_database(confidence_path, seq_path):

@@ -4,12 +4,16 @@ import pandas as pd
 CONF_FILENAME = 'portion_chr22_predicted_BoreoEutherian_ancestor_confidence.txt'
 SEQ_FILENAME = 'portion_chr22_predicted_BoreoEutherian_ancestor_seq.txt'
 
-def build_database(confidence_path, seq_path):
+def read_files(confidence_path, seq_path):
     confidence = np.loadtxt(confidence_path)
     with open(seq_path, encoding="utf-8") as file:
         seq = np.array(list(file.read()))
     if len(confidence) != len(seq):
         raise ValueError("Confidence values and sequence must have the same length")
+    return confidence, seq
+
+def build_database(confidence_path, seq_path):
+    confidence, seq = read_files(confidence_path, seq_path)
     length = len(seq) 
 
     cols_dict = {}

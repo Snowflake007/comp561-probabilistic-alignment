@@ -28,19 +28,34 @@ def _ungapped_flank_score(query, scores, x_drop):
     return best
 
 def _extend_flank(query, target, scores, gap_open, gap_extend, x_drop):
+    """Consume the whole query flank, with a free endpoint in the target."""
+    result = _run_flank_dp(query, target, scores, gap_open, gap_extend, x_drop)
+    if result is None:
+        # A full-query path can cross a low-scoring region pruned by X-drop.
+        result = _run_flank_dp(query, target, scores, gap_open, gap_extend, np.inf)
+    return result
+
+
+def _run_flank_dp(query, target, scores, gap_open, gap_extend, x_drop):
+    query_length = len(query)
+    if query_length == 0:
+        return 0.0, 0, []
+
     origin = (0, 0, MATCH)
+    # Each key is (query bases consumed, target bases consumed, end state).
+    # A gap advances i+j by one and a paired column advances it by two.
     current = {origin: (0.0, None)}
     following = {}
     parents = {}
     best_score = 0.0
-    best_endpoint = origin
+    full_score = -np.inf
+    full_endpoint = None
 
     while current or following:
         if current:
             endpoint = max(current, key=lambda cell: current[cell][0])
             if current[endpoint][0] > best_score:
                 best_score = current[endpoint][0]
-                best_endpoint = endpoint
 
         diagonal = {}
         cutoff = best_score - x_drop
@@ -49,13 +64,19 @@ def _extend_flank(query, target, scores, gap_open, gap_extend, x_drop):
                 continue
             parents[cell] = predecessor
             i, j, state = cell
+            if i == query_length:
+                if score > full_score:
+                    full_score = score
+                    full_endpoint = cell
+                # With the query exhausted, a further deletion only lowers the score.
+                continue
 
-            if i < len(query) and j < len(target):
+            if j < len(target):
                 paired = (i + 1, j + 1, MATCH)
                 paired_score = score + float(scores[j, query[i]])
                 _keep_best(diagonal, paired, paired_score, cell)
 
-            if i < len(query) and state != DELETE:
+            if state != DELETE:
                 penalty = gap_extend if state == INSERT else gap_open
                 _keep_best(following, (i + 1, j, INSERT), score - penalty, cell)
 
@@ -65,8 +86,11 @@ def _extend_flank(query, target, scores, gap_open, gap_extend, x_drop):
 
         current, following = following, diagonal
 
+    if full_endpoint is None:
+        return None
+
     operations = []
-    cell = best_endpoint
+    cell = full_endpoint
     while cell != origin:
         i, j, state = cell
         if state == MATCH:
@@ -78,12 +102,14 @@ def _extend_flank(query, target, scores, gap_open, gap_extend, x_drop):
         cell = parents[cell]
 
     operations.reverse()
-    return best_score, best_endpoint[1], operations
+    return full_score, full_endpoint[1], operations
+
 
 def _keep_best(frontier, cell, score, predecessor):
     existing = frontier.get(cell)
     if existing is None or score > existing[0]:
         frontier[cell] = (score, predecessor)
+
 
 def load_seed_index(filename):
     index = {}
@@ -169,6 +195,7 @@ class GapExtender:
             gapped_x_drop=10.0,
             min_ungapped_score=0.0,
     ):
+        """Align the entire query through each qualifying seed in the target."""
         if not all(np.isfinite(cost) and cost > 0 for cost in (gap_open, gap_extend)):
             raise ValueError("Gap costs must be finite and positive")
         if not np.isfinite(min_score):
@@ -224,7 +251,7 @@ class GapExtender:
             if ungapped_score < min_ungapped_score:
                 continue
 
-            left_score, left_used, left_ops = _extend_flank(
+            left = _extend_flank(
                 left_query,
                 self._target[:target_start][::-1],
                 left_scores,
@@ -232,7 +259,9 @@ class GapExtender:
                 gap_extend,
                 gapped_x_drop,
             )
-            right_score, right_used, right_ops = _extend_flank(
+            if left is None:
+                continue
+            right = _extend_flank(
                 right_query,
                 self._target[target_end:],
                 right_scores,
@@ -241,6 +270,11 @@ class GapExtender:
                 gapped_x_drop,
             )
 
+            if right is None:
+                continue
+
+            left_score, left_used, left_ops = left
+            right_score, right_used, right_ops = right
             score = left_score + seed_score + right_score
             if score <= min_score:
                 continue

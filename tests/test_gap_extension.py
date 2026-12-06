@@ -164,15 +164,16 @@ def test_ungapped_x_drop_controls_extension_past_mismatch(
     assert result["status"] == expected_status
     assert bool(result["alignments"]) == (expected_status == "OK")
 
+
 @pytest.mark.parametrize(
     "x_drop, expected_cigar, expected_end, expected_score",
     [
-        (0.9, "4=", 4, 4 * exact_match_score()),
+        (0.9, "4=2I4=", 8, 8 * exact_match_score() - 1.3),
         (2.0, "4=2I4=", 8, 8 * exact_match_score() - 1.3),
     ],
-    ids=["prunes-gap", "keeps-gap-and-recovers"],
+    ids=["retries-without-pruning", "keeps-gap-with-x-drop"],
 )
-def test_gapped_x_drop_controls_gap_recovery(
+def test_gapped_x_drop_preserves_full_query(
     tmp_path, x_drop, expected_cigar, expected_end, expected_score,
 ):
     extender = make_extender(tmp_path, "AACCGGTT")
@@ -194,6 +195,7 @@ def test_gapped_x_drop_controls_gap_recovery(
         }],
     }
 
+
 @pytest.mark.parametrize("x_drop", [0.0, -1.0, float("inf"), float("nan")])
 def test_invalid_gapped_x_drop_is_rejected(tmp_path, x_drop):
     extender = make_extender(tmp_path, "AACCGGTT")
@@ -203,3 +205,45 @@ def test_invalid_gapped_x_drop_is_rejected(tmp_path, x_drop):
             "AACCGGTT", [], gap_open=GAP_OPEN, gap_extend=GAP_EXTEND,
             gapped_x_drop=x_drop,
         )
+
+
+def test_query_overhangs_are_consumed_as_insertions(tmp_path):
+    extender = make_extender(tmp_path, "AACCGGTT")
+
+    result = extender.align(
+        "TAACCGGTTG",
+        [(1, 0, 8)],
+        gap_open=GAP_OPEN,
+        gap_extend=GAP_EXTEND,
+    )
+
+    assert result == {
+        "status": "OK",
+        "alignments": [{
+            "start": 0,
+            "end": 8,
+            "score": pytest.approx(8 * exact_match_score() - 2 * GAP_OPEN),
+            "cigar": "1I8=1I",
+        }],
+    }
+
+
+def test_negative_scoring_query_suffix_is_included(tmp_path):
+    extender = make_extender(tmp_path, "TTTAACCGGTTCCC")
+
+    result = extender.align(
+        "AACCGGTTG",
+        [(0, 3, 8)],
+        gap_open=GAP_OPEN,
+        gap_extend=GAP_EXTEND,
+    )
+
+    assert result == {
+        "status": "OK",
+        "alignments": [{
+            "start": 3,
+            "end": 11,
+            "score": pytest.approx(8 * exact_match_score() - GAP_OPEN),
+            "cigar": "8=1I",
+        }],
+    }

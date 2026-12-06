@@ -106,3 +106,62 @@ def test_empty_seed_list(tmp_path):
     )
 
     assert result == {"status": "NO ALIGNMENT FOUND", "alignments": []}
+@pytest.mark.parametrize(
+    "min_ungapped_score, expected_status",
+    [
+        (7.5, "OK"),
+        (12.0, "NO ALIGNMENT FOUND"),
+    ],
+    ids=["both-flanks-pass-cutoff", "hit-below-cutoff"],
+)
+def test_ungapped_extension_score_controls_gapped_pass(
+    tmp_path, min_ungapped_score, expected_status,
+):
+    target = "AACCGGTT"
+    extender = make_extender(tmp_path, target)
+
+    # The seed covers two bases, with three more matches on each side.
+    # Reaching 7.5 requires contributions from both flanks.
+    result = extender.align(
+        target,
+        [(3, 3, 2)],
+        gap_open=GAP_OPEN,
+        gap_extend=GAP_EXTEND,
+        flank_size=20,
+        min_ungapped_score=min_ungapped_score,
+    )
+
+    assert result["status"] == expected_status
+    if expected_status == "OK":
+        assert [hit["cigar"] for hit in result["alignments"]] == ["8="]
+    else:
+        assert result["alignments"] == []
+
+
+@pytest.mark.parametrize(
+    "x_drop, expected_status",
+    [
+        (3.0, "NO ALIGNMENT FOUND"),
+        (4.0, "OK"),
+    ],
+    ids=["stops-at-mismatch", "recovers-after-mismatch"],
+)
+def test_ungapped_x_drop_controls_extension_past_mismatch(
+    tmp_path, x_drop, expected_status,
+):
+    extender = make_extender(tmp_path, "AAAACCCC")
+
+    # The first base after the seed is a mismatch worth about -3.63.
+    # X-drop 3 stops there. X-drop 4 lets the later matches recover.
+    result = extender.align(
+        "AATACCCC",
+        [(0, 0, 2)],
+        gap_open=GAP_OPEN,
+        gap_extend=GAP_EXTEND,
+        flank_size=20,
+        ungapped_x_drop=x_drop,
+        min_ungapped_score=5.0,
+    )
+
+    assert result["status"] == expected_status
+    assert bool(result["alignments"]) == (expected_status == "OK")

@@ -9,6 +9,7 @@ BASES = "ACGT"
 BASE_INDEX = {base: i for i, base in enumerate(BASES)}
 MATCH, INSERT, DELETE = range(3)
 
+
 def _encode(sequence):
     try:
         return np.fromiter(
@@ -16,6 +17,15 @@ def _encode(sequence):
         )
     except KeyError as exc:
         raise ValueError(f"Expected A/C/G/T, found {exc.args[0]!r}") from exc
+
+def _ungapped_flank_score(query, scores, x_drop):
+    running = best = 0.0
+    for base, position_scores in zip(query, scores):
+        running += float(position_scores[base])
+        best = max(best, running)
+        if best - running >= x_drop:
+            break
+    return best
 
 def _extend_flank(query, target, scores, gap_open, gap_extend):
     """Find the highest-scoring prefixes starting at the seed boundary."""
@@ -77,7 +87,7 @@ def _extend_flank(query, target, scores, gap_open, gap_extend):
 
 class GapExtender:
     def __init__(self, database, target_sequence, *, epsilon):
-        self._target = _encode("".join(target_sequence.split()))
+        self._target = _encode(target_sequence)
         probabilities = database.loc[:, list(BASES)].to_numpy(dtype=float)
         if len(probabilities) != len(self._target):
             raise ValueError("The database and target must have the same length")
@@ -90,7 +100,6 @@ class GapExtender:
             raise ValueError("Each target row must contain four valid probabilities")
         if not 0 <= epsilon <= 1:
             raise ValueError("epsilon must be between 0 and 1")
-
         adjusted = (1 - epsilon) * probabilities + (epsilon / 3) * (1 - probabilities)
         with np.errstate(divide="ignore"):
             self._scores = np.log(adjusted / 0.25)
@@ -109,7 +118,18 @@ class GapExtender:
 
         return cls(database, target_sequence, epsilon=epsilon)
 
-    def align(self, query, seed_hits, *, gap_open, gap_extend, flank_size, min_score=0.0):
+    def align(
+            self,
+            query,
+            seed_hits,
+            *,
+            gap_open,
+            gap_extend,
+            flank_size,
+            min_score=0.0,
+            ungapped_x_drop=5.0,
+            min_ungapped_score=0.0,
+    ):
         if not isinstance(flank_size, Integral) or flank_size < 0:
             raise ValueError("flank_size must be a nonnegative integer")
         if not all(np.isfinite(cost) and cost > 0 for cost in (gap_open, gap_extend)):
@@ -147,23 +167,43 @@ class GapExtender:
 
             query_left = max(0, query_start - flank_size)
             target_left = max(0, target_start - flank_size)
-            left_score, left_used, left_ops = _extend_flank(
-                query[query_left:query_start][::-1],
-                self._target[target_left:target_start][::-1],
-                self._scores[target_left:target_start][::-1],
-                gap_open, gap_extend,
-            )
             right_stop = target_end + flank_size
+
+            left_query = query[query_left:query_start][::-1]
+            left_scores = self._scores[target_left:target_start][::-1]
+            right_query = query[query_end:query_end + flank_size]
+            right_scores = self._scores[target_end:right_stop]
+
+            ungapped_score = (
+                    seed_score
+                    + _ungapped_flank_score(left_query, left_scores, ungapped_x_drop)
+                    + _ungapped_flank_score(right_query, right_scores, ungapped_x_drop)
+            )
+            if ungapped_score < min_ungapped_score:
+                continue
+
+            left_score, left_used, left_ops = _extend_flank(
+                left_query,
+                self._target[target_left:target_start][::-1],
+                left_scores,
+                gap_open,
+                gap_extend,
+            )
             right_score, right_used, right_ops = _extend_flank(
-                query[query_end:query_end + flank_size],
+                right_query,
                 self._target[target_end:right_stop],
-                self._scores[target_end:right_stop],
-                gap_open, gap_extend,
+                right_scores,
+                gap_open,
+                gap_extend,
             )
 
             score = left_score + seed_score + right_score
             if score <= min_score:
                 continue
+            if not np.isfinite(ungapped_x_drop) or ungapped_x_drop <= 0:
+                raise ValueError("ungapped_x_drop must be finite and positive")
+            if not np.isfinite(min_ungapped_score):
+                raise ValueError("min_ungapped_score must be finite")
 
             seed_ops = ["=" if q == t else "X" for q, t in zip(query_seed, target_seed)]
             operations = left_ops[::-1] + seed_ops + right_ops

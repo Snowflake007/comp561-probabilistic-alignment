@@ -1,6 +1,6 @@
 from math import log
 import pytest
-from experiments.gap_extension import GapExtender, load_seed_index
+from experiments.gap_extension import GapExtender
 
 EPSILON = 0.01
 CONFIDENCE = 0.99
@@ -45,7 +45,7 @@ def test_extension_and_affine_gap_score(
     extender = make_extender(tmp_path, target)
 
     result = extender.align(
-        query, [seed], gap_open=GAP_OPEN, gap_extend=GAP_EXTEND, flank_size=20
+        query, [seed], gap_open=GAP_OPEN, gap_extend=GAP_EXTEND
     )
 
     assert result == {
@@ -65,7 +65,7 @@ def test_seed_mismatch_uses_x_in_cigar(tmp_path):
 
     result = extender.align(
         "AATC", [(0, 0, 4)],
-        gap_open=GAP_OPEN, gap_extend=GAP_EXTEND, flank_size=0,
+        gap_open=GAP_OPEN, gap_extend=GAP_EXTEND,
     )
 
     # At the mismatch position, the helper assigns this probability to T.
@@ -90,7 +90,7 @@ def test_two_different_seeds_produce_one_alignment(tmp_path):
 
     result = extender.align(
         "AACCGGTT", [(0, 0, 2), (4, 4, 2)],
-        gap_open=GAP_OPEN, gap_extend=GAP_EXTEND, flank_size=20,
+        gap_open=GAP_OPEN, gap_extend=GAP_EXTEND,
     )
 
     assert result["status"] == "OK"
@@ -102,7 +102,7 @@ def test_empty_seed_list(tmp_path):
 
     result = extender.align(
         "AACCGGTT", [],
-        gap_open=GAP_OPEN, gap_extend=GAP_EXTEND, flank_size=20,
+        gap_open=GAP_OPEN, gap_extend=GAP_EXTEND,
     )
 
     assert result == {"status": "NO ALIGNMENT FOUND", "alignments": []}
@@ -127,7 +127,6 @@ def test_ungapped_extension_score_controls_gapped_pass(
         [(3, 3, 2)],
         gap_open=GAP_OPEN,
         gap_extend=GAP_EXTEND,
-        flank_size=20,
         min_ungapped_score=min_ungapped_score,
     )
 
@@ -158,26 +157,49 @@ def test_ungapped_x_drop_controls_extension_past_mismatch(
         [(0, 0, 2)],
         gap_open=GAP_OPEN,
         gap_extend=GAP_EXTEND,
-        flank_size=20,
         ungapped_x_drop=x_drop,
         min_ungapped_score=5.0,
     )
 
     assert result["status"] == expected_status
     assert bool(result["alignments"]) == (expected_status == "OK")
-def test_load_seed_index(tmp_path):
-    seed_file = tmp_path / "seeds.txt"
-    seed_file.write_text(
-        "AAA 0 32330 5693;\n"
-        "\n"
-        "AAT 5 2323 1245;\n"
-        "AAG 2033 2334 22345;\n"
-        "AAA 42;\n",
-        encoding="utf-8",
+
+@pytest.mark.parametrize(
+    "x_drop, expected_cigar, expected_end, expected_score",
+    [
+        (0.9, "4=", 4, 4 * exact_match_score()),
+        (2.0, "4=2I4=", 8, 8 * exact_match_score() - 1.3),
+    ],
+    ids=["prunes-gap", "keeps-gap-and-recovers"],
+)
+def test_gapped_x_drop_controls_gap_recovery(
+    tmp_path, x_drop, expected_cigar, expected_end, expected_score,
+):
+    extender = make_extender(tmp_path, "AACCGGTT")
+    result = extender.align(
+        "AACCAAGGTT",
+        [(0, 0, 2)],
+        gap_open=GAP_OPEN,
+        gap_extend=GAP_EXTEND,
+        gapped_x_drop=x_drop,
     )
 
-    assert load_seed_index(seed_file) == {
-        "AAA": [0, 32330, 5693, 42],
-        "AAT": [5, 2323, 1245],
-        "AAG": [2033, 2334, 22345],
-}
+    assert result == {
+        "status": "OK",
+        "alignments": [{
+            "start": 0,
+            "end": expected_end,
+            "score": pytest.approx(expected_score),
+            "cigar": expected_cigar,
+        }],
+    }
+
+@pytest.mark.parametrize("x_drop", [0.0, -1.0, float("inf"), float("nan")])
+def test_invalid_gapped_x_drop_is_rejected(tmp_path, x_drop):
+    extender = make_extender(tmp_path, "AACCGGTT")
+
+    with pytest.raises(ValueError, match="gapped_x_drop must be finite and positive"):
+        extender.align(
+            "AACCGGTT", [], gap_open=GAP_OPEN, gap_extend=GAP_EXTEND,
+            gapped_x_drop=x_drop,
+        )

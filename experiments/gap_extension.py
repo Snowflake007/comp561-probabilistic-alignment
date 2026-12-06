@@ -27,62 +27,63 @@ def _ungapped_flank_score(query, scores, x_drop):
             break
     return best
 
-def _extend_flank(query, target, scores, gap_open, gap_extend):
-    """Find the highest-scoring prefixes starting at the seed boundary."""
-    shape = (len(query) + 1, len(target) + 1, 3)
-    dp = np.full(shape, -np.inf)
-    previous = np.full(shape, -1, dtype=np.int8)
-    dp[0, 0, MATCH] = 0.0
+def _extend_flank(query, target, scores, gap_open, gap_extend, x_drop):
+    origin = (0, 0, MATCH)
+    current = {origin: (0.0, None)}
+    following = {}
+    parents = {}
+    best_score = 0.0
+    best_endpoint = origin
 
-    for i in range(shape[0]):
-        for j in range(shape[1]):
-            if i and j:
-                diagonal = dp[i - 1, j - 1]
-                state = int(diagonal.argmax())
-                dp[i, j, MATCH] = diagonal[state] + scores[j - 1, query[i - 1]]
-                previous[i, j, MATCH] = state
+    while current or following:
+        if current:
+            endpoint = max(current, key=lambda cell: current[cell][0])
+            if current[endpoint][0] > best_score:
+                best_score = current[endpoint][0]
+                best_endpoint = endpoint
 
-            if i:
-                opened = dp[i - 1, j, MATCH] - gap_open
-                extended = dp[i - 1, j, INSERT] - gap_extend
-                if opened >= extended:
-                    dp[i, j, INSERT] = opened
-                    previous[i, j, INSERT] = MATCH
-                else:
-                    dp[i, j, INSERT] = extended
-                    previous[i, j, INSERT] = INSERT
+        diagonal = {}
+        cutoff = best_score - x_drop
+        for cell, (score, predecessor) in current.items():
+            if not np.isfinite(score) or score < cutoff:
+                continue
+            parents[cell] = predecessor
+            i, j, state = cell
 
-            if j:
-                opened = dp[i, j - 1, MATCH] - gap_open
-                extended = dp[i, j - 1, DELETE] - gap_extend
-                if opened >= extended:
-                    dp[i, j, DELETE] = opened
-                    previous[i, j, DELETE] = MATCH
-                else:
-                    dp[i, j, DELETE] = extended
-                    previous[i, j, DELETE] = DELETE
+            if i < len(query) and j < len(target):
+                paired = (i + 1, j + 1, MATCH)
+                paired_score = score + float(scores[j, query[i]])
+                _keep_best(diagonal, paired, paired_score, cell)
 
-    i, j, state = map(int, np.unravel_index(dp.argmax(), dp.shape))
-    score = float(dp[i, j, state])
-    target_used = j
+            if i < len(query) and state != DELETE:
+                penalty = gap_extend if state == INSERT else gap_open
+                _keep_best(following, (i + 1, j, INSERT), score - penalty, cell)
+
+            if j < len(target) and state != INSERT:
+                penalty = gap_extend if state == DELETE else gap_open
+                _keep_best(following, (i, j + 1, DELETE), score - penalty, cell)
+
+        current, following = following, diagonal
+
     operations = []
-
-    while i or j:
-        predecessor = int(previous[i, j, state])
+    cell = best_endpoint
+    while cell != origin:
+        i, j, state = cell
         if state == MATCH:
             operations.append("=" if query[i - 1] == target[j - 1] else "X")
-            i -= 1
-            j -= 1
         elif state == INSERT:
             operations.append("I")
-            i -= 1
         else:
             operations.append("D")
-            j -= 1
-        state = predecessor
+        cell = parents[cell]
 
     operations.reverse()
-    return score, target_used, operations
+    return best_score, best_endpoint[1], operations
+
+def _keep_best(frontier, cell, score, predecessor):
+    existing = frontier.get(cell)
+    if existing is None or score > existing[0]:
+        frontier[cell] = (score, predecessor)
 
 def load_seed_index(filename):
     index = {}
@@ -163,17 +164,24 @@ class GapExtender:
             *,
             gap_open,
             gap_extend,
-            flank_size,
             min_score=0.0,
             ungapped_x_drop=5.0,
+            gapped_x_drop=10.0,
             min_ungapped_score=0.0,
     ):
-        if not isinstance(flank_size, Integral) or flank_size < 0:
-            raise ValueError("flank_size must be a nonnegative integer")
         if not all(np.isfinite(cost) and cost > 0 for cost in (gap_open, gap_extend)):
             raise ValueError("Gap costs must be finite and positive")
         if not np.isfinite(min_score):
             raise ValueError("min_score must be finite")
+
+        for name, value in (
+            ("ungapped_x_drop", ungapped_x_drop),
+            ("gapped_x_drop", gapped_x_drop),
+        ):
+            if not np.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+        if not np.isfinite(min_ungapped_score):
+            raise ValueError("min_ungapped_score must be finite")
 
         query = _encode(query)
         alignments = {}
@@ -203,14 +211,10 @@ class GapExtender:
             if not np.isfinite(seed_score):
                 continue
 
-            query_left = max(0, query_start - flank_size)
-            target_left = max(0, target_start - flank_size)
-            right_stop = target_end + flank_size
-
-            left_query = query[query_left:query_start][::-1]
-            left_scores = self._scores[target_left:target_start][::-1]
-            right_query = query[query_end:query_end + flank_size]
-            right_scores = self._scores[target_end:right_stop]
+            left_query = query[:query_start][::-1]
+            left_scores = self._scores[:target_start][::-1]
+            right_query = query[query_end:]
+            right_scores = self._scores[target_end:]
 
             ungapped_score = (
                     seed_score
@@ -222,27 +226,24 @@ class GapExtender:
 
             left_score, left_used, left_ops = _extend_flank(
                 left_query,
-                self._target[target_left:target_start][::-1],
+                self._target[:target_start][::-1],
                 left_scores,
                 gap_open,
                 gap_extend,
+                gapped_x_drop,
             )
             right_score, right_used, right_ops = _extend_flank(
                 right_query,
-                self._target[target_end:right_stop],
+                self._target[target_end:],
                 right_scores,
                 gap_open,
                 gap_extend,
+                gapped_x_drop,
             )
 
             score = left_score + seed_score + right_score
             if score <= min_score:
                 continue
-            if not np.isfinite(ungapped_x_drop) or ungapped_x_drop <= 0:
-                raise ValueError("ungapped_x_drop must be finite and positive")
-            if not np.isfinite(min_ungapped_score):
-                raise ValueError("min_ungapped_score must be finite")
-
             seed_ops = ["=" if q == t else "X" for q, t in zip(query_seed, target_seed)]
             operations = left_ops[::-1] + seed_ops + right_ops
             cigar = "".join(

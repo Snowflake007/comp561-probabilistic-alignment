@@ -1,6 +1,6 @@
 from math import log
 import pytest
-from experiments.gap_extension import GapExtender
+from experiments.gap_extension import GapExtender, load_seed_index
 
 EPSILON = 0.01
 CONFIDENCE = 0.99
@@ -165,3 +165,19 @@ def test_ungapped_x_drop_controls_extension_past_mismatch(
 
     assert result["status"] == expected_status
     assert bool(result["alignments"]) == (expected_status == "OK")
+def test_load_seed_index(tmp_path):
+    seed_file = tmp_path / "seeds.txt"
+    seed_file.write_text(
+        "AAA 0 32330 5693;\n"
+        "\n"
+        "AAT 5 2323 1245;\n"
+        "AAG 2033 2334 22345;\n"
+        "AAA 42;\n",
+        encoding="utf-8",
+    )
+
+    assert load_seed_index(seed_file) == {
+        "AAA": [0, 32330, 5693, 42],
+        "AAT": [5, 2323, 1245],
+        "AAG": [2033, 2334, 22345],
+}

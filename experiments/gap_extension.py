@@ -84,6 +84,44 @@ def _extend_flank(query, target, scores, gap_open, gap_extend):
     operations.reverse()
     return score, target_used, operations
 
+def load_seed_index(filename):
+    index = {}
+    seed_length = None
+
+    with open(filename, encoding="utf-8") as file:
+        for record in file.read().split(";"):
+            fields = record.split()
+            if not fields:
+                continue
+            seed = fields[0].upper()
+
+            if any(base not in "ACGT" for base in seed):
+                raise ValueError(f"Invalid seed: {seed}")
+            if seed_length is None:
+                seed_length = len(seed)
+            elif len(seed) != seed_length:
+                raise ValueError("All seeds must have the same length")
+
+            positions = [int(value) for value in fields[1:]]
+            if any(position < 0 for position in positions):
+                raise ValueError("Target positions must be nonnegative")
+            index.setdefault(seed, []).extend(positions)
+    return index
+
+def find_seed_hits(query, index):
+    if not index:
+        return []
+
+    query = query.upper()
+    seed_length = len(next(iter(index)))
+    hits = []
+    for query_start in range(len(query) - seed_length + 1):
+        seed = query[query_start:query_start + seed_length]
+
+        for target_start in index.get(seed, []):
+            hits.append((query_start, target_start, seed_length))
+
+    return hits
 
 class GapExtender:
     def __init__(self, database, target_sequence, *, epsilon):

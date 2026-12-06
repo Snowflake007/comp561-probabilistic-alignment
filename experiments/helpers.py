@@ -1,4 +1,4 @@
-import  numpy as np
+import numpy as np
 import pandas as pd
 
 CONF_FILENAME = 'portion_chr22_predicted_BoreoEutherian_ancestor_confidence.txt'

@@ -55,30 +55,28 @@ def generate_query(db, start, length):
 
     return query
 
-
-
-def compute_overlap_proportion(start1, end1, start2, end2):
-    overlap_start = max(start1, start2)
-    overlap_end = min(end1, end2)
-    overlap_length = max(overlap_end - overlap_start, 0)
-    total_length = max(end1, end2) - min(start1, start2)
-    return overlap_length / total_length
-
 def analyze(results, start, test_length):
     end = start + test_length
 
-    answer_found = False
-    max_overlap = float('-inf')
-    for algmt in results['alignments']:
-        overlap_proportion = compute_overlap_proportion(start, end, algmt['start'], algmt['end'])
+    answer_found = answer_first = False
+    max_overlap = first_overlap = float('-inf')
+
+    for i, algmt in enumerate(results['alignments']):
+        overlap_start = max(start, algmt['start'])
+        overlap_end = min(end, algmt['end'])
+        overlap_length = max(overlap_end - overlap_start, 0)
+        total_length = max(end, algmt['end']) - min(start, algmt['start'])
+        overlap_proportion = overlap_length / total_length
+        
         if overlap_proportion > max_overlap:
             max_overlap = overlap_proportion
 
         if algmt['start'] == start and algmt['end'] == end:
             answer_found = True
 
-    first_overlap = compute_overlap_proportion(start, end, results['alignments'][0]['start'], results['alignments'][0]['end'])
-    answer_first = results['alignments'][0]['start'] == start and results['alignments'][0]['end'] == end
+        if i == 0:
+            first_overlap = overlap_proportion
+            answer_first = answer_found
 
     return answer_found, answer_first, max_overlap, first_overlap
 

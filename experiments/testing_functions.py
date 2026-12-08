@@ -107,6 +107,8 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
     first_overlap_avgs = []
 
     for test_length in query_lengths:
+        index = gap_extension.load_seed_index('../seed.txt')
+
         nonempty_results = 0
         max_overlaps= []
         first_overlaps = []
@@ -115,12 +117,13 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
         for i in range(num_tests):
             # generate a random query
             start = random.randint(0, db.shape[0] - test_length)
-            query = generate_query(db, start, test_length, query_params)
+            query = ''.join(generate_query(db, start, test_length, query_params))
 
-            seed_hits = [(10, start + 10, seed_length)]
+            # find the seeds
+            seed_hits = gap_extension.find_seed_hits(query, index)
 
             # run the algorithm
-            results = extender.align(''.join(query), seed_hits, gap_open=gap_open, gap_extend=gap_extend)
+            results = extender.align(query, seed_hits, gap_open=gap_open, gap_extend=gap_extend)
             # print(f'length: {test_length}, start: {start}, results: {results}')
             if results['status'] == 'OK': # an alignment was found
                 nonempty_results += 1

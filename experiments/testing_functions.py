@@ -55,10 +55,8 @@ def generate_query(db, start, length):
 
     return query
 
-def analyze(results, start, test_length):
-    end = start + test_length
-
-    answer_found = answer_first = False
+def analyze(results, start, end):
+    exact_found = exact_first = False
     max_overlap = first_overlap = float('-inf')
 
     for i, algmt in enumerate(results['alignments']):
@@ -72,19 +70,19 @@ def analyze(results, start, test_length):
             max_overlap = overlap_proportion
 
         if algmt['start'] == start and algmt['end'] == end:
-            answer_found = True
+            exact_found = True
 
         if i == 0:
             first_overlap = overlap_proportion
-            answer_first = answer_found
+            exact_first = exact_found
 
-    return answer_found, answer_first, max_overlap, first_overlap
+    return exact_found, exact_first, max_overlap, first_overlap
 
 def analyze_exact(results, start):
     starts = [algmt['start'] for algmt in results['alignments']]
-    answer_found = start in starts
-    answer_first = starts[0] == start
-    return answer_found, answer_first
+    exact_found = start in starts
+    exact_first = starts[0] == start
+    return exact_found, exact_first
 
 def test_alg(db, extender, num_tests=100, query_lengths=[100, 200], full_analysis=True):    
     nonempty_results_percents = []
@@ -96,8 +94,8 @@ def test_alg(db, extender, num_tests=100, query_lengths=[100, 200], full_analysi
         nonempty_results = 0
         max_overlaps= []
         first_overlaps = []
-        answer_found = 0
-        answer_first = 0
+        exact_found = 0
+        exact_first = 0
         for i in range(num_tests):
             start = random.randint(0, db.shape[0] - test_length)
             query = generate_query(db, start, test_length)
@@ -107,22 +105,20 @@ def test_alg(db, extender, num_tests=100, query_lengths=[100, 200], full_analysi
             if results['status'] == 'OK':
                 nonempty_results += 1
                 if full_analysis:
-                    analysis = analyze(results, start, test_length)
-                    answer_found += int(analysis[0])
-                    answer_first += int(analysis[1])
+                    analysis = analyze(results, start, start + test_length)
+                    exact_found += int(analysis[0])
+                    exact_first += int(analysis[1])
                     max_overlaps.append(analysis[2])
                     first_overlaps.append(analysis[3])
                 else:
                     analysis = analyze_exact(results, start)
-                    answer_found += int(analysis[0])
-                    answer_first += int(analysis[1])
-        print(max_overlaps)
+                    exact_found += int(analysis[0])
+                    exact_first += int(analysis[1])
         nonempty_results_percents.append(nonempty_results/num_tests)
-        exact_found_percents.append(answer_found/num_tests)
-        exact_first_percents.append(answer_first/num_tests)
+        exact_found_percents.append(exact_found/num_tests)
+        exact_first_percents.append(exact_first/num_tests)
         max_overlap_avgs.append(statistics.mean(max_overlaps) if max_overlaps else -1)
         first_overlap_avgs.append(statistics.mean(first_overlaps) if first_overlaps else -1)
-        print(max_overlap_avgs)
 
     return pd.DataFrame({'Nonempty results percent': nonempty_results_percents, 
                          'Exact answer found percent': exact_found_percents, 

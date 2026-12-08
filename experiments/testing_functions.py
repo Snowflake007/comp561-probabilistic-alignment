@@ -55,6 +55,9 @@ def generate_query(db, start, length, query_params):
     return query
 
 def analyze(results, start, end):
+    # analyzes the results of an alignment to determine if the exact answer was found, if it was the first result, 
+    # the maximum overlap with the correct answer, and the overlap of the first result with the correct answer
+
     exact_found = exact_first = False
     max_overlap = first_overlap = float('-inf')
 
@@ -78,23 +81,31 @@ def analyze(results, start, end):
     return exact_found, exact_first, max_overlap, first_overlap
 
 def analyze_exact(results, start):
+    # analyzes the results of an alignment to determine if the exact answer was found and if it was the first 
+    
     starts = [algmt['start'] for algmt in results['alignments']]
     exact_found = start in starts
     exact_first = starts[0] == start
     return exact_found, exact_first
 
 def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[100, 200], full_analysis=True):
+    # tests the alignment algorithm by generating queries of length query_lengths from the database and running the algorithm on them
+    # num_tests is the number of tests run for each query length
+    # if full_analysis is False it will only check for exact matches with the solution rather than computing the overlap
+    # see the readme for an explanation of the return value
     seed_length = 10
 
     eps, gap_open, gap_extend = alignment_params
 
     extender = gap_extension.GapExtender.from_files(conf_path, seq_path, epsilon=eps)
-    
+
+    # the columns of the table that will be returned
     nonempty_results_percents = []
     exact_found_percents = []
     exact_first_percents = []
     max_overlap_avgs = []
     first_overlap_avgs = []
+
     for test_length in query_lengths:
         nonempty_results = 0
         max_overlaps= []
@@ -102,12 +113,16 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
         exact_found = 0
         exact_first = 0
         for i in range(num_tests):
+            # generate a random query
             start = random.randint(0, db.shape[0] - test_length)
             query = generate_query(db, start, test_length, query_params)
+
             seed_hits = [(10, start + 10, seed_length)]
+
+            # run the algorithm
             results = extender.align(''.join(query), seed_hits, gap_open=gap_open, gap_extend=gap_extend)
             # print(f'length: {test_length}, start: {start}, results: {results}')
-            if results['status'] == 'OK':
+            if results['status'] == 'OK': # an alignment was found
                 nonempty_results += 1
                 if full_analysis:
                     analysis = analyze(results, start, start + test_length)

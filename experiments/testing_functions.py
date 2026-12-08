@@ -65,20 +65,20 @@ def compute_overlap_proportion(start1, end1, start2, end2):
     return overlap_length / total_length
 
 def analyze(results, start, test_length):
+    end = start + test_length
+
     answer_found = False
     max_overlap = float('-inf')
     for algmt in results['alignments']:
-        overlap_start = max(start, algmt['start'])
-        overlap_end = min(start + test_length, algmt['end'])
-        overlap_proportion = max(overlap_end - overlap_start, 0) / test_length
+        overlap_proportion = compute_overlap_proportion(start, end, algmt['start'], algmt['end'])
         if overlap_proportion > max_overlap:
             max_overlap = overlap_proportion
 
-        if algmt['start'] == start:
+        if algmt['start'] == start and algmt['end'] == end:
             answer_found = True
 
-    first_overlap = max(min(start + test_length, results['alignments'][0]['end']) - max(start, results['alignments'][0]['start']), 0) / test_length
-    answer_first = results['alignments'][0]['start'] == start
+    first_overlap = compute_overlap_proportion(start, end, results['alignments'][0]['start'], results['alignments'][0]['end'])
+    answer_first = results['alignments'][0]['start'] == start and results['alignments'][0]['end'] == end
 
     return answer_found, answer_first, max_overlap, first_overlap
 

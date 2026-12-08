@@ -128,6 +128,6 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
     return pd.DataFrame({'Nonempty results percent': nonempty_results_percents, 
                          'Exact answer found percent': exact_found_percents, 
                          'Exact answer first percent': exact_first_percents, 
-                         'Max overlap avg': max_overlap_avgs, 
-                         'First overlap avg': first_overlap_avgs}, 
+                         'Avg max overlap avg': max_overlap_avgs, 
+                         'Avg first overlap': first_overlap_avgs}, 
                         index=query_lengths)

@@ -2,16 +2,13 @@ import random
 import pandas as pd
 import statistics
 
+import gap_extension
+import helpers
+
+conf_path = '../data/' + helpers.CONF_FILENAME
+seq_path = '../data/' + helpers.SEQ_FILENAME
+
 NUCS = ['A', 'C', 'G', 'T']
-
-subs_prop = 0.3
-del_prop = 0.1
-ins_prop = 0.1
-# transition/transversion?
-
-gap_open = 1
-gap_extend = 0.3
-seed_length = 10
 
 def generate_dbsection(db, start, length):
     # generates a concrete (non-probabilistic) section of the db according to the probabilities
@@ -24,8 +21,10 @@ def generate_dbsection(db, start, length):
     return section
 
 
-def generate_query(db, start, length):
+def generate_query(db, start, length, query_params):
     # generates a query from the database using the nucleotide probabilities and performing substitutions & indels
+
+    subs_prob, del_prob, ins_prob = query_params
 
     query = []
     db_pos = start
@@ -39,14 +38,14 @@ def generate_query(db, start, length):
         # print('\n query pos ', len(query), 'db pos ', db_pos, 'nuc ', nuc, end=' ')
 
         action = random.random()
-        if action < subs_prop: #substitution
+        if action < subs_prob: #substitution
             query.append(random.choice([n for n in NUCS if n != nuc]))
             # print("substituting ", nuc, " with ", query[-1])
             db_pos += 1
-        elif action < subs_prop + del_prop: #deletion
+        elif action < subs_prob + del_prob: #deletion
             db_pos += 1
             # print("deleting ", nuc)
-        elif action < subs_prop + del_prop + ins_prop: #insertion
+        elif action < subs_prob + del_prob + ins_prob: #insertion
             query.append(random.choice(NUCS))
             # print("inserting ", query[-1])
         else:
@@ -84,7 +83,13 @@ def analyze_exact(results, start):
     exact_first = starts[0] == start
     return exact_found, exact_first
 
-def test_alg(db, extender, num_tests=100, query_lengths=[100, 200], full_analysis=True):    
+def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[100, 200], full_analysis=True):
+    seed_length = 10
+
+    eps, gap_open, gap_extend = alignment_params
+
+    extender = gap_extension.GapExtender.from_files(conf_path, seq_path, epsilon=eps)
+    
     nonempty_results_percents = []
     exact_found_percents = []
     exact_first_percents = []
@@ -98,10 +103,10 @@ def test_alg(db, extender, num_tests=100, query_lengths=[100, 200], full_analysi
         exact_first = 0
         for i in range(num_tests):
             start = random.randint(0, db.shape[0] - test_length)
-            query = generate_query(db, start, test_length)
+            query = generate_query(db, start, test_length, query_params)
             seed_hits = [(10, start + 10, seed_length)]
             results = extender.align(''.join(query), seed_hits, gap_open=gap_open, gap_extend=gap_extend)
-            print(f'length: {test_length}, start: {start}, results: {results}')
+            # print(f'length: {test_length}, start: {start}, results: {results}')
             if results['status'] == 'OK':
                 nonempty_results += 1
                 if full_analysis:

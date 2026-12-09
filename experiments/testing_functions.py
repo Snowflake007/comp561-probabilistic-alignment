@@ -93,11 +93,12 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
     # num_tests is the number of tests run for each query length
     # if full_analysis is False it will only check for exact matches with the solution rather than computing the overlap
     # see the readme for an explanation of the return value
-    seed_length = 10
 
     eps, gap_open, gap_extend = alignment_params
 
     extender = gap_extension.GapExtender.from_files(conf_path, seq_path, epsilon=eps)
+
+    index = gap_extension.load_seed_index('../seed.txt')
 
     # the columns of the table that will be returned
     nonempty_results_percents = []
@@ -107,7 +108,6 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
     first_overlap_avgs = []
 
     for test_length in query_lengths:
-        index = gap_extension.load_seed_index('../seed.txt')
 
         nonempty_results = 0
         max_overlaps= []

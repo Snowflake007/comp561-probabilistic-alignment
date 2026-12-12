@@ -3,7 +3,7 @@ from numbers import Integral
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import numpy as np
-from helpers import build_database
+from experiments.helpers import build_database
 
 BASES = "ACGT"
 BASE_INDEX = {base: i for i, base in enumerate(BASES)}
@@ -19,6 +19,8 @@ def _encode(sequence):
         raise ValueError(f"Expected A/C/G/T, found {exc.args[0]!r}") from exc
 
 def _ungapped_flank_score(query, scores, x_drop):
+    # The running score can go negative. We return the best prefix score,
+    # with the empty prefix worth 0, so a flank can contribute nothing.
     running = best = 0.0
     for base, position_scores in zip(query, scores):
         running += float(position_scores[base])
@@ -27,14 +29,25 @@ def _ungapped_flank_score(query, scores, x_drop):
             break
     return best
 
-def _extend_flank(query, target, scores, gap_open, gap_extend, x_drop):
-    """Consume the whole query flank, with a free endpoint in the target."""
-    result = _run_flank_dp(query, target, scores, gap_open, gap_extend, x_drop)
+def _extend_flank(query, target, scores, gap_open, gap_extend, x_drop, *, max_extra_target_bases=50,):
+    """Align the whole query flank within a bounded target flank.
+    The target flank may be up to max_extra_target_bases longer than the query flank. This allows deletions while bounding the search.
+    Both the X-drop attempt and the unpruned retry use this limit.
+    Alignments requiring a larger target span can be missed.
+    """
+    target_limit = len(query) + max_extra_target_bases
+    target = target[:target_limit]
+    scores = scores[:target_limit]
+    result = _run_flank_dp(
+        query, target, scores, gap_open, gap_extend, x_drop
+    )
     if result is None:
-        # A full-query path can cross a low-scoring region pruned by X-drop.
-        result = _run_flank_dp(query, target, scores, gap_open, gap_extend, np.inf)
+        # X-drop may discard every path that consumes the whole query.
+        # Retry without score pruning, but keep the same target limit.
+        result = _run_flank_dp(
+            query, target, scores, gap_open, gap_extend, np.inf
+        )
     return result
-
 
 def _run_flank_dp(query, target, scores, gap_open, gap_extend, x_drop):
     query_length = len(query)
@@ -44,6 +57,9 @@ def _run_flank_dp(query, target, scores, gap_open, gap_extend, x_drop):
     origin = (0, 0, MATCH)
     # Each key is (query bases consumed, target bases consumed, end state).
     # A gap advances i+j by one and a paired column advances it by two.
+
+    # A state is (i, j, last_operation), where i and j count the query and target bases consumed. We process states in order of i + j.
+    # Gaps advance by one and go into 'following'. A match or mismatch advances by two and goes into 'diagonal'.
     current = {origin: (0.0, None)}
     following = {}
     parents = {}
@@ -65,6 +81,8 @@ def _run_flank_dp(query, target, scores, gap_open, gap_extend, x_drop):
             parents[cell] = predecessor
             i, j, state = cell
             if i == query_length:
+                # A valid endpoint consumes the whole query flank. The target can
+                # end at any j, so keep the highest-scoring endpoint that survives.
                 if score > full_score:
                     full_score = score
                     full_endpoint = cell
@@ -76,6 +94,8 @@ def _run_flank_dp(query, target, scores, gap_open, gap_extend, x_drop):
                 paired_score = score + float(scores[j, query[i]])
                 _keep_best(diagonal, paired, paired_score, cell)
 
+            # Insertion consumes a query base. Deletion consumes a target base.
+            # Continuing the same gap costs gap_extend. Starting one costs gap_open. Switching directly between the two gap types is disallowed.
             if state != DELETE:
                 penalty = gap_extend if state == INSERT else gap_open
                 _keep_best(following, (i + 1, j, INSERT), score - penalty, cell)
@@ -169,6 +189,7 @@ class GapExtender:
         with np.errstate(divide="ignore"):
             self._scores = np.log(adjusted / 0.25)
 
+    """Build the database from the input files and pass it to the regular constructor."""
     @classmethod
     def from_files(cls, confidence_path, sequence_path, *, epsilon):
         raw_sequence = Path(sequence_path).read_text(encoding="utf-8")
@@ -194,6 +215,7 @@ class GapExtender:
             ungapped_x_drop=5.0,
             gapped_x_drop=10.0,
             min_ungapped_score=0.0,
+            max_extra_target_bases=50,
     ):
         """Align the entire query through each qualifying seed in the target."""
         if not all(np.isfinite(cost) and cost > 0 for cost in (gap_open, gap_extend)):
@@ -209,6 +231,12 @@ class GapExtender:
                 raise ValueError(f"{name} must be finite and positive")
         if not np.isfinite(min_ungapped_score):
             raise ValueError("min_ungapped_score must be finite")
+        if (
+                isinstance(max_extra_target_bases, bool)
+                or not isinstance(max_extra_target_bases, Integral)
+                or max_extra_target_bases < 0
+        ):
+            raise ValueError("max_extra_target_bases must be a nonnegative integer")
 
         query = _encode(query)
         alignments = {}
@@ -238,6 +266,8 @@ class GapExtender:
             if not np.isfinite(seed_score):
                 continue
 
+            # Reverse the left flank so both extensions move outward from the seed using the same algorithm.
+            # Reverse the left operations again when assembling the CIGAR in target order.
             left_query = query[:query_start][::-1]
             left_scores = self._scores[:target_start][::-1]
             right_query = query[query_end:]
@@ -251,6 +281,8 @@ class GapExtender:
             if ungapped_score < min_ungapped_score:
                 continue
 
+            # The ungapped score screens the seed.
+            # Gapped extension starts again from the seed and chooses its own path on each side.
             left = _extend_flank(
                 left_query,
                 self._target[:target_start][::-1],
@@ -258,6 +290,7 @@ class GapExtender:
                 gap_open,
                 gap_extend,
                 gapped_x_drop,
+                max_extra_target_bases=max_extra_target_bases,
             )
             if left is None:
                 continue
@@ -268,6 +301,7 @@ class GapExtender:
                 gap_open,
                 gap_extend,
                 gapped_x_drop,
+                max_extra_target_bases=max_extra_target_bases,
             )
 
             if right is None:
@@ -276,6 +310,8 @@ class GapExtender:
             left_score, left_used, left_ops = left
             right_score, right_used, right_ops = right
             score = left_score + seed_score + right_score
+
+            # This cutoff filters reported alignments after both flank searches and their tracebacks have finished.
             if score <= min_score:
                 continue
             seed_ops = ["=" if q == t else "X" for q, t in zip(query_seed, target_seed)]

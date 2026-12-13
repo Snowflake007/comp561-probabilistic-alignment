@@ -43,7 +43,7 @@ def variants_for_window(L, start, k, log_threshold):
 
     suffix_best = [0.0] * (k + 1) #Gives us best possible score at each position, needed for DFS
     for j in range(k - 1, -1, -1): #so like, if youre at this position, the best thing that can be added to your current score given the rest is stored here :)
-        suffix_best[j] = suffix_best[j + 1] + opts[j][0][0]
+        suffix_best[j] = suffix_best[j + 1] + opts[j][0][0] # [-1.0, -0.8, -0.4, -0.2, -0.0]
 
     out = [] #valid k-mers w/ scores
     word = [None] * k #nucleotide choices as DFS builds k-mer
@@ -84,7 +84,7 @@ def write_index(index, out_path):
 def main():
     if len(sys.argv) != 6:
         print("Usage:\npython indexBuilder.py seq.txt confidence.txt "
-              "epsilon index-size min_ratio")
+              "epsilon index-size threshold")
         sys.exit(1)
     seq_path, prob_path = sys.argv[1], sys.argv[2]
     epsilon, k, threshold = float(sys.argv[3]), int(sys.argv[4]), float(sys.argv[5])

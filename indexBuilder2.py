@@ -75,11 +75,11 @@ def build_index(db, seq, epsilon, k, threshold):
     return index
 
 def write_index(index, out_path):
-    """One line per k-mer: 'AAAA: pos, pos, pos'."""
+    """One line per k-mer 'AAAA: pos, pos, pos'."""
     with open(out_path, "w") as f:
         for word in sorted(index):
             positions = sorted(pos for pos, _ in index[word])
-            f.write(f"{word}: {', '.join(map(str, positions))}\n")
+            f.write(f"{word} {' '.join(map(str, positions))};")
 
 def main():
     if len(sys.argv) != 6:

@@ -1,5 +1,7 @@
 from math import log
 import pytest
+import numpy as np
+from experiments import gap_extension as gap_module
 from experiments.gap_extension import GapExtender
 
 EPSILON = 0.01
@@ -247,3 +249,47 @@ def test_negative_scoring_query_suffix_is_included(tmp_path):
             "cigar": "8=1I",
         }],
     }
+def test_unpruned_retry_keeps_target_limit(tmp_path, monkeypatch):
+    extender = make_extender(tmp_path, "AACCGGTT" + "C" * 200)
+
+    original = gap_module._run_flank_dp
+    calls = []
+
+    def recording_dp(query, target, scores, gap_open, gap_extend, x_drop):
+        calls.append((len(query), len(target), x_drop))
+        return original(
+            query, target, scores, gap_open, gap_extend, x_drop
+        )
+
+    monkeypatch.setattr(gap_module, "_run_flank_dp", recording_dp)
+
+    result = extender.align(
+        "AACCAAGGTT",
+        [(0, 0, 2)],
+        gap_open=GAP_OPEN,
+        gap_extend=GAP_EXTEND,
+        gapped_x_drop=0.9,
+        max_extra_target_bases=4,
+    )
+
+    assert any(np.isinf(x_drop) for _, _, x_drop in calls)
+
+    for query_length, target_length, _ in calls:
+        assert target_length <= query_length + 4
+
+    best = result["alignments"][0]
+    assert best["start"] == 0
+    assert best["end"] == 8
+    assert best["cigar"] == "4=2I4="
+@pytest.mark.parametrize("allowance", [-1, 1.5, True])
+def test_invalid_target_allowance_is_rejected(tmp_path, allowance):
+    extender = make_extender(tmp_path, "AACCGGTT")
+
+    with pytest.raises(ValueError, match="max_extra_target_bases"):
+        extender.align(
+            "AACCGGTT",
+            [],
+            gap_open=GAP_OPEN,
+            gap_extend=GAP_EXTEND,
+            max_extra_target_bases=allowance,
+        )

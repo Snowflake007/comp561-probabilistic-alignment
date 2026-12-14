@@ -94,7 +94,7 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
     # if full_analysis is False it will only check for exact matches with the solution rather than computing the overlap
     # see the readme for an explanation of the return value
 
-    eps, gap_open, gap_extend = alignment_params
+    eps, gap_open, gap_extend, min_score, min_ungapped_score = alignment_params
 
     extender = gap_extension.GapExtender.from_files(conf_path, seq_path, epsilon=eps)
 
@@ -123,7 +123,7 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
             seed_hits = gap_extension.find_seed_hits(query, index)
 
             # run the algorithm
-            results = extender.align(query, seed_hits, gap_open=gap_open, gap_extend=gap_extend)
+            results = extender.align(query, seed_hits, gap_open=gap_open, gap_extend=gap_extend, min_score=min_score, min_ungapped_score=min_ungapped_score)
             # print(f'length: {test_length}, start: {start}, results: {results}')
             if results['status'] == 'OK': # an alignment was found
                 nonempty_results += 1

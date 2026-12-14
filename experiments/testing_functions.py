@@ -110,6 +110,8 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
     exact_first_percents = []
     max_overlap_avgs = []
     first_overlap_avgs = []
+    first_score_medians = []
+    first_score_mins = []
 
     for test_length in query_lengths:
         times = []
@@ -119,6 +121,7 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
         first_overlaps = []
         exact_found = 0
         exact_first = 0
+        first_scores = []
         for i in range(num_tests):
             # generate a random query
             start = random.randint(0, db.shape[0] - test_length)
@@ -136,6 +139,7 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
             if results['status'] == 'OK': # an alignment was found
                 nonempty_results += 1
                 num_results.append(len(results['alignments']))
+                first_scores.append(results['alignments'][0]['score'])
                 if full_analysis:
                     analysis = analyze(results, start, end)
                     exact_found += int(analysis[0])
@@ -156,6 +160,8 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
         exact_first_percents.append(exact_first/num_tests)
         max_overlap_avgs.append(statistics.mean(max_overlaps) if max_overlaps else -1)
         first_overlap_avgs.append(statistics.mean(first_overlaps) if first_overlaps else -1)
+        first_score_medians.append(statistics.median(first_scores))
+        first_score_mins.append(min(first_scores))
 
     return pd.DataFrame({'Median run time': time_medians,
                          'Mean run time': time_means,
@@ -164,5 +170,7 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
                          'Exact answer found percent': exact_found_percents, 
                          'Exact answer first percent': exact_first_percents, 
                          'Avg max overlap avg': max_overlap_avgs, 
-                         'Avg first overlap': first_overlap_avgs}, 
+                         'Avg first overlap': first_overlap_avgs,
+                         'Median first score': first_score_medians, 
+                         'Minimum first score': first_score_mins},
                         index=query_lengths)

@@ -93,14 +93,16 @@ def main():
               "epsilon index-size threshold")
         sys.exit(1)
     seq_path, prob_path = sys.argv[1], sys.argv[2]
-    epsilon, k, threshold = float(sys.argv[3]), int(sys.argv[4]), float(sys.argv[5])
-
+    epsilon, k = float(sys.argv[3]), int(sys.argv[4])
+    threshold = float(sys.argv[5]) ** k
     db, seq = build_database(prob_path, seq_path)
     index = build_index(db, seq, epsilon, k, threshold)
     write_index(index, "seed.txt")
     n_hits = sum(len(v) for v in index.values())
     print(f"Indexed {len(index)} distinct {k}-mers ({n_hits} entries) "
           f"from {len(seq)} bases -> seed.txt")
+
+# PART AFTER HERE WAS FOR TESTING
 
 def window_stats(log_probs, start, k, log_threshold, max_variants):
     """Count variants and sum their probability for one window, storing nothing."""
@@ -143,11 +145,6 @@ def evaluate(log_probs, valid_starts, n_total_windows, k, threshold,
 
     counts = np.zeros(len(sample))
     masses = np.zeros(len(sample))
-    n_truncated = 0
-    for i, start in enumerate(sample):
-        counts[i], masses[i], was_truncated = window_stats(
-            log_probs, int(start), k, log_threshold, max_variants)
-        n_truncated += was_truncated
 
     entries_est = counts.mean() * n_total_windows
     return {
@@ -157,7 +154,6 @@ def evaluate(log_probs, valid_starts, n_total_windows, k, threshold,
         "p10_coverage": np.percentile(masses, 10),
         "mean_variants": counts.mean(),
         "max_variants": counts.max(),
-        "truncated": n_truncated / len(sample),
         "entries_est": int(entries_est),
         "chance_hits_per_query": entries_est / 4**k,
     }

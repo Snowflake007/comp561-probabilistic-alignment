@@ -52,7 +52,7 @@ def generate_query(db, start, length, query_params):
             query.append(nuc)
             db_pos += 1
 
-    return query
+    return query, db_pos
 
 def analyze(results, start, end):
     # analyzes the results of an alignment to determine if the exact answer was found, if it was the first result, 
@@ -117,7 +117,7 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
         for i in range(num_tests):
             # generate a random query
             start = random.randint(0, db.shape[0] - test_length)
-            query = ''.join(generate_query(db, start, test_length, query_params))
+            query, end = ''.join(generate_query(db, start, test_length, query_params))
 
             # find the seeds
             seed_hits = gap_extension.find_seed_hits(query, index)
@@ -128,7 +128,7 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
             if results['status'] == 'OK': # an alignment was found
                 nonempty_results += 1
                 if full_analysis:
-                    analysis = analyze(results, start, start + test_length)
+                    analysis = analyze(results, start, end)
                     exact_found += int(analysis[0])
                     exact_first += int(analysis[1])
                     max_overlaps.append(analysis[2])

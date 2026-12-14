@@ -102,14 +102,15 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
 
     # the columns of the table that will be returned
     nonempty_results_percents = []
+    num_results_agg = []
     exact_found_percents = []
     exact_first_percents = []
     max_overlap_avgs = []
     first_overlap_avgs = []
 
     for test_length in query_lengths:
-
         nonempty_results = 0
+        num_results = []
         max_overlaps= []
         first_overlaps = []
         exact_found = 0
@@ -117,7 +118,8 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
         for i in range(num_tests):
             # generate a random query
             start = random.randint(0, db.shape[0] - test_length)
-            query, end = ''.join(generate_query(db, start, test_length, query_params))
+            raw_query, end = generate_query(db, start, test_length, query_params)
+            query = ''.join(raw_query)
 
             # find the seeds
             seed_hits = gap_extension.find_seed_hits(query, index)
@@ -127,6 +129,7 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
             # print(f'length: {test_length}, start: {start}, results: {results}')
             if results['status'] == 'OK': # an alignment was found
                 nonempty_results += 1
+                num_results.append(len(results['alignments']))
                 if full_analysis:
                     analysis = analyze(results, start, end)
                     exact_found += int(analysis[0])
@@ -137,13 +140,21 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
                     analysis = analyze_exact(results, start)
                     exact_found += int(analysis[0])
                     exact_first += int(analysis[1])
+            else:
+                num_results.append(0)
         nonempty_results_percents.append(nonempty_results/num_tests)
+        num_results_agg.append(num_results if num_tests <= 20 else statistics.median(num_results))
+        # num_results_agg.append(statistics.median(num_results))
         exact_found_percents.append(exact_found/num_tests)
         exact_first_percents.append(exact_first/num_tests)
         max_overlap_avgs.append(statistics.mean(max_overlaps) if max_overlaps else -1)
         first_overlap_avgs.append(statistics.mean(first_overlaps) if first_overlaps else -1)
 
+        print(num_results_agg)
+        print(first_overlap_avgs)
+
     return pd.DataFrame({'Nonempty results percent': nonempty_results_percents, 
+                         'Number of results (list or median)': num_results_agg,
                          'Exact answer found percent': exact_found_percents, 
                          'Exact answer first percent': exact_first_percents, 
                          'Avg max overlap avg': max_overlap_avgs, 

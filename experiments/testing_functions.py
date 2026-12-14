@@ -144,14 +144,10 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
                 num_results.append(0)
         nonempty_results_percents.append(nonempty_results/num_tests)
         num_results_agg.append(num_results if num_tests <= 20 else statistics.median(num_results))
-        # num_results_agg.append(statistics.median(num_results))
         exact_found_percents.append(exact_found/num_tests)
         exact_first_percents.append(exact_first/num_tests)
         max_overlap_avgs.append(statistics.mean(max_overlaps) if max_overlaps else -1)
         first_overlap_avgs.append(statistics.mean(first_overlaps) if first_overlaps else -1)
-
-        print(num_results_agg)
-        print(first_overlap_avgs)
 
     return pd.DataFrame({'Nonempty results percent': nonempty_results_percents, 
                          'Number of results (list or median)': num_results_agg,

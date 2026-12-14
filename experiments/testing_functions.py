@@ -1,6 +1,7 @@
 import random
 import pandas as pd
 import statistics
+import time
 
 import gap_extension
 import helpers
@@ -101,6 +102,8 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
     index = gap_extension.load_seed_index('../seed.txt')
 
     # the columns of the table that will be returned
+    time_medians = []
+    time_means = []
     nonempty_results_percents = []
     num_results_agg = []
     exact_found_percents = []
@@ -109,6 +112,7 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
     first_overlap_avgs = []
 
     for test_length in query_lengths:
+        times = []
         nonempty_results = 0
         num_results = []
         max_overlaps= []
@@ -125,7 +129,9 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
             seed_hits = gap_extension.find_seed_hits(query, index)
 
             # run the algorithm
+            start_time = time.time()
             results = extender.align(query, seed_hits, gap_open=gap_open, gap_extend=gap_extend, min_score=min_score, min_ungapped_score=min_ungapped_score)
+            times.append(time.time() - start_time)
             # print(f'length: {test_length}, start: {start}, results: {results}')
             if results['status'] == 'OK': # an alignment was found
                 nonempty_results += 1
@@ -142,6 +148,8 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
                     exact_first += int(analysis[1])
             else:
                 num_results.append(0)
+        time_medians.append(statistics.median(times))
+        time_means.append(statistics.mean(times))
         nonempty_results_percents.append(nonempty_results/num_tests)
         num_results_agg.append(num_results if num_tests <= 20 else statistics.median(num_results))
         exact_found_percents.append(exact_found/num_tests)
@@ -149,7 +157,9 @@ def test_alg(db, alignment_params, query_params, num_tests=100, query_lengths=[1
         max_overlap_avgs.append(statistics.mean(max_overlaps) if max_overlaps else -1)
         first_overlap_avgs.append(statistics.mean(first_overlaps) if first_overlaps else -1)
 
-    return pd.DataFrame({'Nonempty results percent': nonempty_results_percents, 
+    return pd.DataFrame({'Median run time': time_medians,
+                         'Mean run time': time_means,
+                         'Nonempty results percent': nonempty_results_percents, 
                          'Number of results (list or median)': num_results_agg,
                          'Exact answer found percent': exact_found_percents, 
                          'Exact answer first percent': exact_first_percents, 

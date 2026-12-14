@@ -3,7 +3,7 @@ from numbers import Integral
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import numpy as np
-from experiments.helpers import build_database
+from helpers import build_database
 
 BASES = "ACGT"
 BASE_INDEX = {base: i for i, base in enumerate(BASES)}

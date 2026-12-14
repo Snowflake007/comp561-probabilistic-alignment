@@ -211,7 +211,7 @@ class GapExtender:
             *,
             gap_open,
             gap_extend,
-            min_score=0.0,
+            min_nuc_score=0.0,
             ungapped_x_drop=5.0,
             gapped_x_drop=10.0,
             min_ungapped_score=0.0,
@@ -220,8 +220,8 @@ class GapExtender:
         """Align the entire query through each qualifying seed in the target."""
         if not all(np.isfinite(cost) and cost > 0 for cost in (gap_open, gap_extend)):
             raise ValueError("Gap costs must be finite and positive")
-        if not np.isfinite(min_score):
-            raise ValueError("min_score must be finite")
+        if not np.isfinite(min_nuc_score):
+            raise ValueError("min_nuc_score must be finite")
 
         for name, value in (
             ("ungapped_x_drop", ungapped_x_drop),
@@ -237,6 +237,9 @@ class GapExtender:
                 or max_extra_target_bases < 0
         ):
             raise ValueError("max_extra_target_bases must be a nonnegative integer")
+
+        # calculate the overall min score based on the minimum average per-nucleiotide score
+        min_score = min_nuc_score * len(query)
 
         query = _encode(query)
         alignments = {}
